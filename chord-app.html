@@ -60,6 +60,7 @@ details.intro b{color:var(--ink)}
 details.intro p{margin:6px 0 2px}
 
 section.sec{margin-top:5px}
+.midibtn{font:600 10px system-ui,sans-serif;padding:2px 5px;border-radius:4px;border:1px solid #4aa3ff;background:#0d2238;color:#9fd0ff;cursor:pointer;line-height:1.2}.midibtn:hover{background:#174a7a;color:#fff}
 .sechead{display:flex;align-items:center;gap:6px;margin-bottom:3px}
 .sechead h2{margin:0;font-size:12px;font-weight:700}
 .key{font-size:9px;padding:1px 6px;border-radius:999px;background:var(--keybg);color:var(--accent)}
@@ -2524,7 +2525,10 @@ SONG.forEach((sec,si)=>{
   const s=document.createElement('section');s.className='sec';
   s.innerHTML=`<div class="sechead"><h2>${sec.name}</h2><span class="key ${sec.mod?'mod':''}">${sec.key.replace('Key: ','').replace('（Am中心）','')}</span></div><div class="secbody"><div class="secnote">${sec.note}</div></div><div class="exwrap"><div class="exlist"></div></div>`;
   {const hd=s.querySelector('.sechead');hd.draggable=true;hd.title='ドラッグで、このセクションのコード進行（＋ベース）を ポケットDTM／コード設計スタジオ／Sonar（MIDI）へ';
-   hd.addEventListener('dragstart',e=>chordDragStart(e,chords.filter(x=>x.sec===si&&!x.nc)));}
+   hd.addEventListener('dragstart',e=>chordDragStart(e,chords.filter(x=>x.sec===si&&!x.nc)));
+   const mb=document.createElement('button');mb.className='midibtn';mb.textContent='MIDI';mb.title='このセクションのコード＋ベースを .mid ファイルで保存（Sonar へはこのファイルをドラッグ）';
+   mb.addEventListener('click',e=>{e.stopPropagation();const L=chords.filter(x=>x.sec===si&&!x.nc);if(!L.length)return;
+     saveMid(chordSmf(L,bpm),((META[CUR.id]||{}).title||'song')+'_'+sec.name);});hd.appendChild(mb);}
   const grid=document.createElement('div');grid.className='bars';
   let bi=0;
   sec.bars.forEach((bar,b)=>{
@@ -3029,6 +3033,12 @@ function akaiChordPayload(list,bpm,title){
     t+=L;}
   return {v:1,src:'chord-app',title:title||'',name:names.slice(0,8).join('-'),bpm,lenBeats:t,
     tracks:[{role:'chords',name:'コード',chords:names,notes:ch},{role:'bass',name:'ベース',notes:bs}]};
+}
+/* .mid をファイルとして保存（ダウンロード） */
+function saveMid(u8,name){
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([u8],{type:'audio/midi'}));
+  a.download=(String(name).replace(/[\/\\:*?"<>|\s・「」]+/g,'_')||'chords')+'.mid';document.body.appendChild(a);a.click();
+  setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1500);
 }
 /* コード設計スタジオへのドラッグ：コード＋主音（ベース）＋キー */
 function chordDragStart(e,list){
@@ -5448,10 +5458,12 @@ function renderRhythm(){
       <p>横1列が1つの楽器、左から右へ1小節ぶんの時間が流れます。1マスは16分音符（1拍を4つに分けた長さ）で、上の数字が拍の頭です。丸があるマスで音が鳴ります（大きい丸＝強く、小さい丸＝弱く、白抜き＝ごく小さく）。ベースの「根」はコードの一番下の音、「8」はその1オクターブ上です。${sw?'色の付いたマスは、まっすぐ等間隔ではなく少し後ろにずれて鳴る（ハネる）位置です。':''}再生中は、今鳴っている列が光ります。</p>
     </details>
     <div class="rlvl">パターン：</div><div class="rlv">${btns}</div>
-    <div class="rdrag" id="rdrag" draggable="true" title="ドラッグで、このパターンを ポケットDTM／コード設計スタジオのドラム／Sonar（MIDI）へ"><div class="rdh">⠿ このリズムをドラッグ → ポケットDTM／コード設計スタジオ／Sonarへ（「${lvName[rhyLv]}」パターン）</div>${grids}</div>
+    <div class="rdrag" id="rdrag" draggable="true" title="ドラッグで、このパターンを ポケットDTM／コード設計スタジオのドラム／Sonar（MIDI）へ"><div class="rdh">⠿ このリズムをドラッグ → ポケットDTM／コード設計スタジオ／Sonarへ（「${lvName[rhyLv]}」パターン） <button class="midibtn" id="rmid" title="4小節のドラムを .mid ファイルで保存">MIDI保存</button></div>${grids}</div>
     <div class="rtext">${trText(document.getElementById('rhy-'+CUR.id).innerHTML)}</div>
     <div class="rnote">速さとノリ（ハネ方・拍子）は原曲の資料に合わせていますが、ドラム・ベース・鍵盤の細かいパターンは原曲を1音ずつ写したものではなく、そのノリの典型的な形で組み直した再現です。</div>`;
   $('rdrag').addEventListener('dragstart',e=>rhythmDragStart(e,G));
+  $('rmid').addEventListener('click',e=>{e.stopPropagation();const P8=patFor(G,rhyLv,8),pat={};['k','s','h','o'].forEach(k=>pat[k]=(P8[k]||'').padEnd(16,'-').slice(0,16));
+    saveMid(drumSmf(pat,G.feel||'straight',bpm,4),((META[CUR.id]||{}).title||'rhythm')+'_drums');});
   box.querySelectorAll('.rlv button').forEach(b=>b.addEventListener('click',()=>{rhyLv=+b.dataset.l;rhyAuto=false;renderRhythm();}));
   $('rplay').addEventListener('click',()=>{
     const only=!(inst.keys===false&&inst.arp===false);
