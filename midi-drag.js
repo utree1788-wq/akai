@@ -208,3 +208,97 @@
   chip.title = "SONG：曲全体／PAT：編集中のパターン を、Cakewalk Sonar のトラック画面へドラッグ（クリックで .mid 保存）";
   PocketMidiDrag.pocketSong = pocketSong;
 })();
+
+
+/* ---------------------------------------------------------
+   コードノート（chord-app.html）から受け取る
+   コード／セクション → 「コード」トラック＋「ベース」トラック（長さ・ベース音もそのまま）
+   リズム           → ドラムトラック（4小節）
+   ・プレイリストのトラックの上に落とすと、その小節から置く
+   ・それ以外の場所に落とすと、再生位置の小節から置く
+   置いたあとは、右下の「🎹 MIDIをドラッグ」でそのまま Sonar へ持っていける
+   --------------------------------------------------------- */
+(function () {
+  "use strict";
+  if (typeof P === "undefined" || typeof mkTrack !== "function" || typeof newPattern !== "function") return;
+  const MIME = "application/x-akai-midi";
+  const has = e => e.dataTransfer && [...e.dataTransfer.types].includes(MIME);
+  const isBass = t => t && t.kind === "synth" && (/bass/.test(t.preset || "") || /ベース|bass/i.test(t.name || ""));
+  const isChordTr = t => t && t.kind === "synth" && !isBass(t);
+  const empty = () => P.tracks.every(t => t.clips.every(c => { const p = patById(c.pat); return !p || !p.notes.length; }));
+
+  function rowTick(x, y) {
+    if (typeof view === "undefined" || view !== "playlist" || typeof plCv === "undefined") return null;
+    const r = plCv.getBoundingClientRect(), lx = x - r.left, ly = y - r.top;
+    if (lx < PL_HEADW || ly < RULER || lx > r.width || ly > r.height) return null;
+    const row = typeof plRowAt === "function" ? plRowAt(ly) : Math.floor((ly - RULER + plScroll.scrollTop) / PL_ROWH);
+    const tick = Math.max(0, Math.floor(plT(lx) / barT()) * barT());
+    return { tr: P.tracks[row] || null, tick };
+  }
+  function findOrMake(role, hit) {
+    if (role === "drums") {
+      if (hit && hit.kind === "drum") return hit;
+      const c = typeof trackById === "function" && trackById(curTrackId);
+      return (c && c.kind === "drum" ? c : P.tracks.find(t => t.kind === "drum")) || add("drum", "ドラム", null);
+    }
+    if (role === "bass") {
+      if (isBass(hit)) return hit;
+      return P.tracks.find(isBass) || add("synth", "ベース", "ebass");
+    }
+    if (isChordTr(hit)) return hit;
+    return P.tracks.find(t => isChordTr(t) && /コード/.test(t.name)) || P.tracks.find(isChordTr) || add("synth", "コード", "piano");
+  }
+  function add(kind, name, preset) { const t = mkTrack(kind, name, preset, P.tracks.length); P.tracks.push(t); return t; }
+
+  function place(d, x, y) {
+    if (!d || !Array.isArray(d.tracks)) return;
+    if (typeof playing !== "undefined" && playing && typeof stop === "function") stop();
+    pushUndo();
+    const at = rowTick(x, y);
+    const tick = at ? at.tick : Math.floor((typeof songPos === "number" ? songPos : 0) / barT()) * barT();
+    let tempoMsg = "";
+    if (d.bpm && Math.round(d.bpm) !== P.bpm) {
+      if (empty()) { P.bpm = Math.max(40, Math.min(300, Math.round(d.bpm))); if (typeof reanchor === "function") reanchor(); tempoMsg = `（テンポを ♩=${P.bpm} にしました）`; }
+      else tempoMsg = `（原曲テンポ ♩=${Math.round(d.bpm)}）`;
+    }
+    const lenT = Math.max(barT(), Math.ceil(Math.round((d.lenBeats || 4) * PPQ) / barT()) * barT());
+    const placed = [];
+    let last = null;
+    for (const src of d.tracks) {
+      if (!src.notes || !src.notes.length) continue;
+      const tr = findOrMake(src.role, at && at.tr);
+      const pat = newPattern(tr, lenT);
+      pat.name = (src.role === "drums" ? (d.name || "リズム") : (d.name || src.name || "")).slice(0, 28) || pat.name;
+      pat.notes = src.notes.map(n => {
+        const o = { t: Math.max(0, Math.round(n.start * PPQ)), d: Math.max(1, Math.round(n.dur * PPQ)), p: Math.round(n.p), v: Math.round(n.v || 100) };
+        if (tr.kind === "drum") o.d = Math.min(o.d, 24);
+        return o;
+      }).filter(n => n.t < lenT);
+      if (tr.kind === "drum") pat.div = 24;
+      if (src.chords) pat.chords = src.chords.slice();
+      tr.clips = tr.clips.filter(k => { const kp = patById(k.pat); return !(k.t === tick && kp && kp !== pat && !kp.notes.length); });
+      const c = { id: uid(), t: tick, auto: true, len: lenT, pat: pat.id };
+      tr.clips.push(c); tr.lastPat = pat.id;
+      placed.push(tr.name); last = { tr, pat };
+    }
+    if (!last) { if (typeof undoStack !== "undefined") undoStack.pop(); return toast("置けるノートがありませんでした"); }
+    curTrackId = last.tr.id; editPat = last.pat.id;
+    if (typeof plSel !== "undefined" && plSel.clear) plSel.clear();
+    ensureBars(); if (typeof syncMix === "function") syncMix(); markDirty(); updateLcd(); renderChrome();
+    if (view === "playlist") layoutPL(); else if (typeof redrawAll === "function") redrawAll();
+    toast(`コードノートから「${d.name || d.title || ""}」を ${placed.join("・")} の ${Math.floor(tick / barT()) + 1}小節目に置きました${tempoMsg}`);
+  }
+
+  window.addEventListener("dragover", e => {
+    if (!has(e)) return;
+    e.preventDefault(); e.dataTransfer.dropEffect = "copy";
+  }, true);
+  window.addEventListener("drop", e => {
+    if (!has(e)) return;
+    let d = null; try { d = JSON.parse(e.dataTransfer.getData(MIME)); } catch (_) {}
+    e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+    try { if (typeof cxGhostOff === "function") cxGhostOff(); if (typeof rxHl !== "undefined" && rxHl) { rxHl = null; if (view === "playlist") drawPL(); } } catch (_) {}
+    try { place(d, e.clientX, e.clientY); } catch (err) { console.error(err); toast("コードノートからの受け取りに失敗しました"); }
+  }, true);
+  PocketMidiDrag.receiveAkai = place;
+})();
