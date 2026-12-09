@@ -1247,6 +1247,38 @@ function songKeyName(all){
   return minor ? NOTE[rel] + 'm（' + NOTE[best] + 'メジャーと同じ調号）' : NOTE[best] + 'メジャー';
 }
 let SGcache = null;
+// パターンの中のコード（位置つき）。chordAt があればそれ、無ければ chords と音の頭から、さらに無ければ半小節ごとに推定
+const _cmCache = new Map();
+function patChordMarks(pat, tr){
+  if(!pat || !tr || tr.kind === 'drum') return [];
+  if(Array.isArray(pat.chordAt) && pat.chordAt.length) return pat.chordAt;
+  const notes = pat.notes.filter(n => n.t < pat.len); if(!notes.length) return [];
+  const sig = pat.len + ':' + notes.length + ':' + notes.reduce((a, n) => (a * 31 + n.t * 7 + n.p) % 1000000007, 7) + ':' + (pat.chords || []).join(',');
+  const hit = _cmCache.get(pat.id); if(hit && hit.sig === sig) return hit.marks;
+  let marks = [];
+  const onsets = [...new Set(notes.map(n => n.t))].sort((a, b) => a - b);
+  if(Array.isArray(pat.chords) && pat.chords.length && onsets.length === pat.chords.length) marks = onsets.map((t, i) => ({t, name:pat.chords[i]}));
+  else if(Array.isArray(pat.chords) && pat.chords.length === 1) marks = [{t:onsets[0], name:pat.chords[0]}];
+  else {
+    const bt = barT(), half = P.beats % 2 === 0 ? bt / 2 : bt;
+    for(let a = 0; a < pat.len; a += half){ const nm = detectChord(notes, a, Math.min(pat.len, a + half)); if(nm && (!marks.length || marks[marks.length - 1].name !== nm)) marks.push({t:a, name:nm}); }
+  }
+  _cmCache.set(pat.id, {sig, marks}); return marks;
+}
+// 曲全体のコード（聞こえているシンセのトラックから、位置順）
+function songChordMarks(){
+  const out = [];
+  for(const tr of P.tracks){
+    if(tr.kind === 'drum' || !audible(tr)) continue;
+    for(const c of tr.clips){
+      const pat = patById(c.pat); if(!pat || pat.len <= 0) continue;
+      const ms = patChordMarks(pat, tr); if(!ms.length) continue;
+      const cl = clipLen(c);
+      for(let base = c.t; base < c.t + cl; base += pat.len) for(const m of ms){ const at = base + m.t; if(at < c.t + cl) out.push({t:at, name:m.name, end:c.t + cl}); }
+    }
+  }
+  return out.sort((a, b) => a.t - b.t);
+}
 function renderOverview(){
   if(!P.marks) P.marks = {};
   const W = $('songWrap'); if(!W) return;
@@ -1256,6 +1288,7 @@ function renderOverview(){
   const tn = P.tracks.map(tr => ({tr, notes:songNotes(tr)}));
   const melodic = tn.filter(x => x.tr.kind !== 'drum' && audible(x.tr)).flatMap(x => x.notes);
   SGcache = {tn, per, nBars};
+  const CM = SG.chords ? songChordMarks() : [];
   const secs = Math.round(lastBar * bt * spt()), dur = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2,'0')}`;
   let h = `<div class="sgHead"><b>${esc(P.name)}</b><span class="st">${P.bpm} BPM ・ ${P.beats}/4 ・ ${lastBar}小節 ・ 約${dur}</span><span class="st">キー推定：${songKeyName(melodic)}</span>
     <div class="sgLeg">${P.tracks.map(t => `<span data-mt="${t.id}" class="${t.mute ? 'mute' : ''}" title="タップでミュート"><i style="background:${t.color}"></i>${esc(t.name)}</span>`).join('')}</div></div>`;
@@ -1265,7 +1298,12 @@ function renderOverview(){
       const a = b * bt, e = a + bt, has = tn.some(x => x.tr.clips.some(c => c.t < e && c.t + clipLen(c) > a));
       const sec = P.marks[b];
       let ch = '';
-      if(SG.chords && has && melodic.length){
+      const inBar = CM.filter(m => m.t >= a && m.t < e), before = CM.filter(m => m.t < a && m.end > a).pop();
+      if(SG.chords && has && (inBar.length || before)){
+        const names = []; if(before && !(inBar.length && inBar[0].t === a)) names.push(before.name);
+        inBar.forEach(m => { if(names[names.length - 1] !== m.name) names.push(m.name); });
+        ch = names.slice(0, 4).map(n => `<span>${esc(n)}</span>`).join('');
+      } else if(SG.chords && has && melodic.length){
         const half = P.beats % 2 === 0 ? bt / 2 : bt;
         const c1 = detectChord(melodic, a, a + half), c2 = half < bt ? detectChord(melodic, a + half, e) : null;
         ch = `<span>${esc(c1 || (c2 ? '' : '·'))}</span>${c2 && c2 !== c1 ? `<span>${esc(c2)}</span>` : ''}`;
@@ -1349,6 +1387,7 @@ let sgRT; window.addEventListener('resize', () => { if(view === 'song'){ clearTi
 function rr(g, x, y, w, h, r){ r = Math.min(r, w / 2, h / 2); g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
 
 // --------------- context bar & tools ---------------
+let multiSel = false; const addKey = e => !!(e.shiftKey || e.ctrlKey || e.metaKey || multiSel);
 let prMode = 'pen', plMode = 'pen', prSnapIdx = 3, plSnapIdx = 0, lenIdx = 0, prZoom = 4, plZoom = 5, defVel = 100;
 function patOptions(filterKind){
   return P.tracks.filter(t => !filterKind || t.kind === filterKind).map(t => {
@@ -1368,11 +1407,11 @@ function renderChrome(){
     ctx.innerHTML = nsel
       ? `<span class="lab">${nsel}個のクリップ</span><button id="cEdit">✎ 開く</button><button id="cDup">複製</button><button id="cUnique">ユニーク化</button><button id="cSplit">分割</button><button id="cKey">🎼 キー</button><button id="cDel" class="danger">削除</button>`
       : `<button id="cbTog" class="${cb.show?'on':''}">🎵 コード</button><span class="pill"><span class="dot" style="background:${ct ? ct.color : '#bfa1d9'}"></span>${ct ? esc(ct.name) : ''}</span><button id="kcSong" title="曲全体のキーを変える">🎼 キー</button><span class="lab">空き場所をタップでクリップ配置 ／ ダブルタップで編集</span>`;
-    tools.innerHTML = `${modeSeg(plMode)}<select id="plSnap">${PL_SNAPS.map(([n], i) => `<option value="${i}" ${i===plSnapIdx?'selected':''}>スナップ ${n}</option>`).join('')}</select>
+    tools.innerHTML = `${modeSeg(plMode)}<button id="mSel" class="${multiSel ? 'on' : ''}" title="追加選択：オンの間は、タップ（クリック）するたびに選択を足す／外す。何もない所をドラッグすると範囲で追加（PCでは Shift か Ctrl を押しながらでも同じ）">＋選択</button><select id="plSnap">${PL_SNAPS.map(([n], i) => `<option value="${i}" ${i===plSnapIdx?'selected':''}>スナップ ${n}</option>`).join('')}</select>
       <button id="undoBtn">↶</button><button id="redoBtn">↷</button><button id="addTrk">＋トラック</button><span class="grow"></span><button id="zOut">－</button><button id="zIn">＋</button>`;
   } else if(view === 'roll'){
-    ctx.innerHTML = `<button id="cbTog" class="${cb.show?'on':''}">🎵 コード</button>${patCtl(null)}<button id="kcBtn" title="このパターンのキーを変える">🎼 キー</button><button id="instBtn" title="音源設定">🎛 ${et ? esc(et.name) : ''}</button>`;
-    tools.innerHTML = `${modeSeg(prMode)}<select id="prSnap">${PR_SNAPS.map(([n], i) => `<option value="${i}" ${i===prSnapIdx?'selected':''}>グリッド ${n}</option>`).join('')}</select>
+    ctx.innerHTML = prSel.size ? `<span class="lab">${prSel.size}個のノートを選択中</span><button id="nAll">全選択</button><button id="nNone">選択解除</button><button id="editBtn2">編集（コピー・移調など）</button><button id="nDel" class="danger">削除</button>` : `<button id="cbTog" class="${cb.show?'on':''}">🎵 コード</button>${patCtl(null)}<button id="kcBtn" title="このパターンのキーを変える">🎼 キー</button><button id="instBtn" title="音源設定">🎛 ${et ? esc(et.name) : ''}</button>`;
+    tools.innerHTML = `${modeSeg(prMode)}<button id="mSel" class="${multiSel ? 'on' : ''}" title="追加選択：オンの間は、タップ（クリック）するたびに選択を足す／外す。何もない所をドラッグすると範囲で追加（PCでは Shift か Ctrl を押しながらでも同じ）">＋選択</button><select id="prSnap">${PR_SNAPS.map(([n], i) => `<option value="${i}" ${i===prSnapIdx?'selected':''}>グリッド ${n}</option>`).join('')}</select>
       <select id="lenSel">${LENS.map(([n], i) => `<option value="${i}" ${i===lenIdx?'selected':''}>${i ? '長さ ' + n : n}</option>`).join('')}</select>
       <button id="undoBtn">↶</button><button id="redoBtn">↷</button><button id="editBtn">編集</button><span class="grow"></span><button id="zOut">－</button><button id="zIn">＋</button>`;
   } else if(view === 'step'){
@@ -1405,7 +1444,11 @@ function renderChrome(){
   on('plSnap', e => { plSnapIdx = +e.target.value; }, 'onchange');
   on('prSnap', e => { prSnapIdx = +e.target.value; drawPR(); }, 'onchange');
   on('lenSel', e => { lenIdx = +e.target.value; }, 'onchange');
-  on('editBtn', openEditSheet);
+  on('editBtn', openEditSheet); on('editBtn2', openEditSheet);
+  on('mSel', () => { multiSel = !multiSel; renderChrome(); toast(multiSel ? '追加選択オン：タップするたびに選択を足す／外す。何もない所をドラッグで範囲選択' : '追加選択オフ'); });
+  on('nAll', () => { const p = editP(); if(p) p.notes.forEach(n => prSel.add(n)); renderChrome(); drawPR(); });
+  on('nNone', () => { prSel.clear(); renderChrome(); drawPR(); });
+  on('nDel', () => { if(!prSel.size) return; pushUndo(); deleteNotes([...prSel]); markDirty(); renderChrome(); drawPR(); });
   on('addTrk', openAddTrack);
   on('instBtn', () => et && openInstrument(et));
   on('patSel', e => selectPattern(e.target.value), 'onchange');
@@ -1531,7 +1574,15 @@ function drawPL(){
           if(rep > 0){ g.fillStyle = '#5a2a4540'; g.fillRect(plX(bx), y + 13, 1, h - 13); g.fillStyle = tr.color; }
         }
       }
-      g.fillStyle = '#f2dffb'; g.save(); g.beginPath(); g.rect(x, y, w - 4, 13); g.clip(); g.fillText((c.auto ? '' : '◆ ') + pat.name, x + 4, y + 7); g.restore();
+      g.fillStyle = '#000'; g.save(); g.font = 'bold 10px -apple-system,sans-serif'; g.beginPath(); g.rect(x, y, w - 4, 13); g.clip();
+      { const ms = patChordMarks(pat, tr);
+        if(ms.length){ let lastEnd = -1e9;
+          for(let base = c.t; base < c.t + cl; base += pat.len){ const bx0 = plX(base); if(bx0 > W) break;
+            for(const m of ms){ const at = base + m.t; if(at >= c.t + cl) break; const tx = Math.max(x + 4, plX(at) + 2); if(tx > W) break;
+              if(tx < lastEnd + 4) continue; const lab = (at === c.t && !c.auto ? '◆ ' : '') + m.name; g.fillText(lab, tx, y + 7); lastEnd = tx + g.measureText(lab).width;
+              if(at > c.t) { g.fillRect(Math.round(plX(at)), y + 1, 1, 11); } } } }
+        else g.fillText((c.auto ? '' : '◆ ') + pat.name, x + 4, y + 7); }
+      g.restore();
       if(plSel.has(c)){ g.strokeStyle = '#f2dffb'; g.lineWidth = 2; rr(g, x + 1, y + .5, w - 2, h - 1, 4); g.stroke(); }
       if(c.pat === editPat){ g.fillStyle = '#f2dffb'; g.fillRect(x + 1, y + h - 2, Math.max(2, w - 2), 2); }
     }
@@ -1644,9 +1695,11 @@ plCv.addEventListener('pointerdown', e => {
   if(r < 0 || r >= P.tracks.length){ plDrag = {type:'emptyrow', r, x0:x, y0:y}; return; }
   const tr = P.tracks[r], tick = plT(x), hit = clipAt(r, tick);
   if(plMode === 'erase'){ plDrag = {type:'erase', pushed:false}; plEraseAt(r, tick); plCv.setPointerCapture(e.pointerId); dragging = true; return; }
+  if(hit && addKey(e) && plSel.has(hit)){ plSel.delete(hit); plDrag = {type:'selonly'}; renderChrome(); drawPL(); return; }
+  if(!hit && addKey(e)){ const cy = y - RULER + plScroll.scrollTop; rectPL = {t0:tick, t1:tick, y0:cy, y1:cy}; plDrag = {type:'rect'}; plCv.setPointerCapture(e.pointerId); dragging = true; drawPL(); return; }
   if(hit){
     const right = plX(hit.t + clipLen(hit));
-    if(!plSel.has(hit)){ if(!e.shiftKey) plSel.clear(); plSel.add(hit); }
+    if(!plSel.has(hit)){ if(!addKey(e)) plSel.clear(); plSel.add(hit); }
     curTrackId = tr.id; tr.lastPat = hit.pat; editPat = hit.pat;
     if(x > right - (touch ? 16 : 9) && clipLen(hit) * plPPT() > 24) plDrag = {type:'resize', clip:hit, moved:false};
     else plDrag = {type:'move', hit, t0:tick, moved:false, orig:[...plSel].map(c => ({c, t:c.t}))};
@@ -1730,7 +1783,7 @@ plCv.addEventListener('pointerup', e => {
     const now = performance.now();
     if(lastTap.id === d.hit.id && now - lastTap.time < 400){ openClip(d.hit); lastTap = {id:null, time:0}; plDrag = null; dragging = false; return; }
     lastTap = {id:d.hit.id, time:now};
-    if(plMode === 'select' && e.shiftKey){} else { plSel.clear(); plSel.add(d.hit); }
+    if(addKey(e)){} else { plSel.clear(); plSel.add(d.hit); }
     renderChrome();
   }
   if(d.type === 'rect'){
@@ -1865,7 +1918,7 @@ prCv.addEventListener('touchstart', e => {
   const r = prCv.getBoundingClientRect(), x = e.touches[0].clientX - r.left, y = e.touches[0].clientY - r.top;
   if(y < RULER){ if(x >= PR_KEYW) e.preventDefault(); return; }
   if(x < PR_KEYW) return;
-  if(prMode !== 'pen' || noteAt(prT(x), prRow(y))) e.preventDefault();
+  if(prMode !== 'pen' || multiSel || noteAt(prT(x), prRow(y))) e.preventDefault();
 }, {passive:false});
 prCv.addEventListener('pointerdown', e => {
   if(e.button > 0) return;
@@ -1875,6 +1928,11 @@ prCv.addEventListener('pointerdown', e => {
   if(x < PR_KEYW){ const row = prRow(y); prDrag = {type:'key', row, x0:x, y0:y}; if(!touch){ const pp = rowToPitch(tr, row); if(pp != null) preview(tr, pp); } return; }
   const tick = prT(x), row = prRow(y); if(row < 0 || row >= rowCount(tr)) return;
   const hit = noteAt(tick, row);
+  if(prMode !== 'erase' && addKey(e)){
+    if(hit){ if(prSel.has(hit)){ prSel.delete(hit); prDrag = {type:'selonly'}; } else { prSel.add(hit); preview(tr, hit.p, hit.v); prDrag = startMove(hit, tick, row, false); } }
+    else { const cy = y - RULER + prScroll.scrollTop; rectPR = {t0:tick, t1:tick, y0:cy, y1:cy}; prDrag = {type:'rect'}; }
+    prCv.setPointerCapture(e.pointerId); dragging = true; drawPR(); return;
+  }
   if(prMode === 'pen'){
     if(hit){
       const right = prX(hit.t + hit.d);
@@ -1882,7 +1940,7 @@ prCv.addEventListener('pointerdown', e => {
       else prDrag = startMove(hit, tick, row, true);
       preview(tr, hit.p, hit.v); prCv.setPointerCapture(e.pointerId); dragging = true;
     } else if(touch) prDrag = {type:'tapAdd', x0:x, y0:y, tick, row};
-    else { pushUndo(); const n = addNote(tick, row); if(n){ preview(tr, n.p, n.v); prDrag = {type:'draw', note:n}; prCv.setPointerCapture(e.pointerId); dragging = true; markDirty(); } else undoStack.pop(); }
+    else { prDrag = {type:'penEmpty', x0:x, y0:y, tick, row, cy:y - RULER + prScroll.scrollTop}; prCv.setPointerCapture(e.pointerId); dragging = true; }
   } else if(prMode === 'select'){
     if(hit){ if(!prSel.has(hit)){ if(!e.shiftKey) prSel.clear(); prSel.add(hit); } prDrag = startMove(hit, tick, row, false); }
     else { if(!e.shiftKey) prSel.clear(); const cy = y - RULER + prScroll.scrollTop; rectPR = {t0:tick, t1:tick, y0:cy, y1:cy}; prDrag = {type:'rect'}; }
@@ -1915,6 +1973,11 @@ prCv.addEventListener('pointermove', e => {
       if(prDrag.hit.p !== prDrag.lastP){ prDrag.lastP = prDrag.hit.p; preview(tr, prDrag.hit.p, prDrag.hit.v); }
       markDirty(); drawPR(); break;
     }
+    case 'penEmpty': {
+      if(Math.abs(x - prDrag.x0) + Math.abs(y - prDrag.y0) < 6) break;
+      if(!e.shiftKey && !e.ctrlKey && !e.metaKey) prSel.clear();
+      rectPR = {t0:prDrag.tick, t1:tick, y0:prDrag.cy, y1:y - RULER + prScroll.scrollTop}; prDrag = {type:'rect'}; drawPR(); break;
+    }
     case 'rect': rectPR.t1 = tick; rectPR.y1 = y - RULER + prScroll.scrollTop; drawPR(); break;
     case 'erase': if(row >= 0 && row < rowCount(tr)) prEraseAt(tick, row); drawPR(); break;
   }
@@ -1924,6 +1987,10 @@ prCv.addEventListener('pointerup', e => {
   const {x, y} = prLoc(e), tr = prTr(), d = prDrag;
   if(d.type === 'ruler'){ prCursor = clamp(sFloor(d.t0), 0, editP().len - 1); if(!songMode && !playing) patPos = prCursor; }
   if(d.type === 'key' && e.pointerType === 'touch' && Math.abs(x - d.x0) + Math.abs(y - d.y0) < 10){ const pp = rowToPitch(tr, d.row); if(pp != null) preview(tr, pp); }
+  if(d.type === 'penEmpty'){
+    if(prSel.size){ prSel.clear(); }
+    else { pushUndo(); const n = addNote(d.tick, d.row); if(n){ preview(tr, n.p, n.v); markDirty(); } else undoStack.pop(); }
+  }
   if(d.type === 'tapAdd' && Math.abs(x - d.x0) + Math.abs(y - d.y0) < 10){ pushUndo(); const n = addNote(d.tick, d.row); if(n){ preview(tr, n.p, n.v); markDirty(); } else undoStack.pop(); }
   if(d.type === 'move' && !d.moved && d.penTap){ pushUndo(); deleteNotes([d.hit]); markDirty(); }
   if(d.type === 'rect'){
@@ -1932,8 +1999,8 @@ prCv.addEventListener('pointerup', e => {
     for(const n of editP().notes){ const r = pitchToRow(tr, n.p); if(r >= ra && r <= rb && n.t < b && n.t + n.d > a) prSel.add(n); }
     rectPR = null; if(prSel.size) toast(`${prSel.size}個のノートを選択`);
   }
-  if(['draw','resize','move','tapAdd'].includes(d.type)) growPat();
-  prDrag = null; dragging = false; drawPR();
+  if(['draw','resize','move','tapAdd','penEmpty'].includes(d.type)) growPat();
+  prDrag = null; dragging = false; drawPR(); renderChrome();
 });
 prCv.addEventListener('pointercancel', () => { prDrag = null; dragging = false; rectPR = null; drawPR(); });
 
@@ -2874,7 +2941,7 @@ document.addEventListener('keydown', e => {
   if(mod && k === 'd' && view === 'playlist'){ e.preventDefault(); dupClips(); return; }
   if(mod) return;
   if(e.key === 'Delete' || e.key === 'Backspace'){
-    if(view === 'roll' && prSel.size){ e.preventDefault(); pushUndo(); deleteNotes([...prSel]); markDirty(); drawPR(); }
+    if(view === 'roll' && prSel.size){ e.preventDefault(); pushUndo(); deleteNotes([...prSel]); markDirty(); drawPR(); renderChrome(); }
     if(view === 'playlist' && plSel.size){ e.preventDefault(); pushUndo(); deleteClips([...plSel]); markDirty(); }
     if(view === 'step' && ST.sel.size){ e.preventDefault(); pushUndo(); const p = editP(); p.notes = p.notes.filter(n => !ST.sel.has(n)); ST.sel.clear(); markDirty(); renderStep(); }
     return;
@@ -3665,7 +3732,7 @@ function kcApply(pats, st, from, to, onlySel){
   }
   pats.forEach(p => {
     p.notes.forEach(n => { let np = n.p + st; while(np > HI) np -= 12; while(np < LO) np += 12; n.p = np; });
-    if(Array.isArray(p.chords)){ const old = p.chords.join('-'); p.chords = p.chords.map(c => kcSym(c, st, to)); if(p.name === old.slice(0, 28) || p.name === old) p.name = p.chords.join('-').slice(0, 28); }
+    if(Array.isArray(p.chords)){ const old = p.chords.join('-'); p.chords = p.chords.map(c => kcSym(c, st, to)); if(Array.isArray(p.chordAt)) p.chordAt = p.chordAt.map(m => ({t:m.t, name:kcSym(m.name, st, to)})); if(p.name === old.slice(0, 28) || p.name === old) p.name = p.chords.join('-').slice(0, 28); }
     else if(/^[A-G]/.test(p.name)) p.name = kcSym(p.name, st, to);
     p.key = {pc:to.pc, minor:to.minor};
   });
