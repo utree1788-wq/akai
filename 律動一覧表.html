@@ -101,6 +101,7 @@ body.compact .ch{margin:16px 0 6px}body.compact .ch .ep{font-size:30px}body.comp
 .card.row.playing{transform:none}
 @media (orientation:landscape) and (min-width:600px){body.compact main{grid-template-columns:repeat(auto-fill,minmax(440px,1fr))}.mini{width:180px}}
 .todtm{flex:none;background:rgba(255,79,216,.12);border:1px solid var(--pk);color:var(--pk);font:13px VT323,monospace;letter-spacing:.05em;height:34px;padding:0 6px}.card[draggable=true]{cursor:grab}.card.dragging{opacity:.45;outline:2px dashed var(--yl)}
+.tosonar{flex:none;display:inline-flex;align-items:center;background:rgba(63,243,255,.12);border:1px solid var(--cy);color:var(--cy);font:13px VT323,monospace;letter-spacing:.05em;height:34px;padding:0 7px;box-sizing:border-box;cursor:grab;user-select:none;-webkit-user-select:none;white-space:nowrap}.tosonar:hover{background:rgba(63,243,255,.28)}.tosonar:active{cursor:grabbing}@media(max-width:600px){.card .tosonar{display:none}}
 .dl,.dl1{display:none}body.candl .dl,body.candl .dl1{display:inline-block}
 .dl1{flex:none;background:none;border:1px solid rgba(63,243,255,.45);color:var(--cy);font-size:17px;width:34px;height:34px;padding:0}
 #vt{position:fixed;left:50%;bottom:200px;transform:translateX(-50%);z-index:40;background:rgba(20,6,40,.95);border:1px solid var(--cy);color:var(--ink);padding:9px 14px;font:13px "DotGothic16";opacity:0;transition:.2s;pointer-events:none}#vt.on{opacity:1}
@@ -157,16 +158,16 @@ el.innerHTML=h+'</div>';el.dataset.done=1}
 function miniHTML(p){const nb=bars(p),bs=beatSize(p),N=nb*p.steps,ks=ORDER.filter(k=>p.tr[k]);let h='<div class="mini" style="grid-template-columns:repeat('+N+',1fr)">';
 ks.forEach(k=>{for(let b=0;b<nb;b++){const s=p.tr[k][b%p.tr[k].length];for(let i=0;i<p.steps;i++){const c=s[i];if(c==='-'){h+='<b'+(i%bs===0?' class="bt"':'')+' data-s="'+(b*p.steps+i)+'"></b>'}else{const v=vOf(p,k,b,i);h+='<b class="'+(c==='>'?'a':(c==='o'||c==='h'||c==='c')?'o':'on')+'" data-s="'+(b*p.steps+i)+'" style="opacity:'+(.25+.75*Math.pow(v/127,1.4)).toFixed(2)+'"></b>'}}}});return h+'</div>'}
 function rowEl(p,i){const d=document.createElement('div');d.className='card row'+(playing===p?' playing':'');d.id='p'+p.id;
-d.innerHTML='<button class="pl" aria-label="再生">'+(playing===p?'■':'▶')+'</button><div class="rm"><div class="rn"><span class="id">'+code(p)+'</span>'+p.name+'</div><div class="rmeta">'+p.ts+'　♩='+(p.tempo==='All'?'FREE':p.tempo)+(p.swing?'　<span class="sw">SWING</span>':'')+(bars(p)>1?'　'+bars(p)+'BARS':'')+'　▾</div></div>'+miniHTML(p)+'<button class="todtm" title="DTMへ送る">→DTM</button><button class="dl1" title="MIDIで保存">⤓</button><button class="st'+(favs.has(p.id)?' on':'')+'">'+(favs.has(p.id)?'★':'☆')+'</button>';
-d.querySelector('.pl').onclick=()=>toggle(p);d.querySelector('.dl1').onclick=()=>dlOne(p);d.querySelector('.todtm').onclick=()=>sendDTM(p);hookDrag(d,p);d.querySelector('.todtm').onclick=()=>sendDTM(p);hookDrag(d,p);d.querySelector('.st').onclick=e=>{favs.has(p.id)?favs.delete(p.id):favs.add(p.id);saveFav();e.target.classList.toggle('on');e.target.textContent=favs.has(p.id)?'★':'☆'};
+d.innerHTML='<button class="pl" aria-label="再生">'+(playing===p?'■':'▶')+'</button><div class="rm"><div class="rn"><span class="id">'+code(p)+'</span>'+p.name+'</div><div class="rmeta">'+p.ts+'　♩='+(p.tempo==='All'?'FREE':p.tempo)+(p.swing?'　<span class="sw">SWING</span>':'')+(bars(p)>1?'　'+bars(p)+'BARS':'')+'　▾</div></div>'+miniHTML(p)+'<button class="todtm" title="DTMへ送る">→DTM</button><span class="tosonar" role="button" tabindex="0" title="Sonarのトラック画面へドラッグ（クリックで .mid を保存）">⠿Sonar</span><button class="dl1" title="MIDIで保存">⤓</button><button class="st'+(favs.has(p.id)?' on':'')+'">'+(favs.has(p.id)?'★':'☆')+'</button>';
+d.querySelector('.pl').onclick=()=>toggle(p);d.querySelector('.dl1').onclick=()=>dlOne(p);d.querySelector('.todtm').onclick=()=>sendDTM(p);hookDrag(d,p);d.querySelector('.st').onclick=e=>{favs.has(p.id)?favs.delete(p.id):favs.add(p.id);saveFav();e.target.classList.toggle('on');e.target.textContent=favs.has(p.id)?'★':'☆'};
 d.querySelector('.rm').onclick=()=>{let x=d.querySelector('.exp');if(x){x.remove();return}x=document.createElement('div');x.className='grid exp';x.dataset.i=i;d.appendChild(x);drawGrid(x)};return d}
 function render(){const q=$('#q').value.trim().toLowerCase();const L=$('#list');L.innerHTML='';let n=0;
 DATA.forEach(c=>{if(curCh.startsWith('g:')&&c.g!==curCh.slice(2))return;if(curCh.startsWith('c:')&&c.n!==curCh.slice(2))return;
 const ps=c.p.filter(p=>{if(onlyFav&&!favs.has(p.id))return false;if(onlyMemo&&!memos[p.id])return false;if(!q)return true;return (p.name+c.t+c.g+p.ts+p.id+code(p)+(memos[p.id]||'')).toLowerCase().includes(q)});
 if(!ps.length)return;L.insertAdjacentHTML('beforeend','<div class="ch"><div class="ep">'+c.n+'</div><div class="et"><small>EPISODE '+c.n+' ／ '+c.g+'</small>第'+c.n+'話　'+c.t+'</div></div>');
 ps.forEach(p=>{n++;const i=flat.indexOf(p);if(MODE==='compact'){L.appendChild(rowEl(p,i));return}const d=document.createElement('div');d.className='card'+(playing===p?' playing':'');d.id='p'+p.id;
-d.innerHTML='<div class="top"><button class="pl" aria-label="再生">'+(playing===p?'■':'▶')+'</button><div class="meta"><div class="nm">'+p.name+'</div><div class="mt"><span class="id">'+code(p)+'</span><span>No.'+p.id+'</span><span>'+p.ts+'</span><span>♩='+(p.tempo==='All'?'FREE':p.tempo)+'</span>'+(p.swing?'<span class="sw">SWING</span>':'')+(bars(p)>1?'<span>'+bars(p)+'BARS</span>':'')+'</div></div><button class="todtm" title="DTMへ送る">→DTM</button><button class="dl1" aria-label="MIDIで保存" title="MIDIで保存">⤓</button><button class="st'+(favs.has(p.id)?' on':'')+'" aria-label="お気に入り">'+(favs.has(p.id)?'★':'☆')+'</button></div><div class="grid" data-i="'+i+'"></div>';
-d.querySelector('.pl').onclick=()=>toggle(p);d.querySelector('.dl1').onclick=()=>dlOne(p);d.querySelector('.st').onclick=e=>{favs.has(p.id)?favs.delete(p.id):favs.add(p.id);saveFav();e.target.classList.toggle('on');e.target.textContent=favs.has(p.id)?'★':'☆'};
+d.innerHTML='<div class="top"><button class="pl" aria-label="再生">'+(playing===p?'■':'▶')+'</button><div class="meta"><div class="nm">'+p.name+'</div><div class="mt"><span class="id">'+code(p)+'</span><span>No.'+p.id+'</span><span>'+p.ts+'</span><span>♩='+(p.tempo==='All'?'FREE':p.tempo)+'</span>'+(p.swing?'<span class="sw">SWING</span>':'')+(bars(p)>1?'<span>'+bars(p)+'BARS</span>':'')+'</div></div><button class="todtm" title="DTMへ送る">→DTM</button><span class="tosonar" role="button" tabindex="0" title="Sonarのトラック画面へドラッグ（クリックで .mid を保存）">⠿Sonar</span><button class="dl1" aria-label="MIDIで保存" title="MIDIで保存">⤓</button><button class="st'+(favs.has(p.id)?' on':'')+'" aria-label="お気に入り">'+(favs.has(p.id)?'★':'☆')+'</button></div><div class="grid" data-i="'+i+'"></div>';
+d.querySelector('.pl').onclick=()=>toggle(p);d.querySelector('.dl1').onclick=()=>dlOne(p);d.querySelector('.todtm').onclick=()=>sendDTM(p);hookDrag(d,p);d.querySelector('.st').onclick=e=>{favs.has(p.id)?favs.delete(p.id):favs.add(p.id);saveFav();e.target.classList.toggle('on');e.target.textContent=favs.has(p.id)?'★':'☆'};
 L.appendChild(d);io.observe(d.querySelector('.grid'))})});
 if(!n)L.innerHTML='<div class="empty">NO SIGNAL</div>';
 else L.insertAdjacentHTML('beforeend','<div class="legend">記号:バーの高さ＝ベロシティ（強さ）<i style="background:var(--ink)"></i>通常<i style="background:var(--pk)"></i>アクセント<i style="background:#6c4f93"></i>ゴースト<i style="box-shadow:0 0 0 2px var(--cy) inset"></i>ハット・オープン<i style="background:var(--cy)"></i>カップ<i style="background:repeating-linear-gradient(90deg,var(--yl) 0 2px,transparent 2px 4px)"></i>ロール</div><p class="note">スキャンした譜面を目で読んで打ち込んだものなので、原譜と細部が違うことがあります。</p>');
@@ -235,15 +236,15 @@ $('#bpm').oninput=showBpm;$('#tm').onclick=()=>{$('#bpm').value=bpm()-2;showBpm(
 const GM={K:36,S:38,X:37,F:44,C:49,Z:52,B:56,T1:48,T2:45,T3:41,P:38,W:38};
 function gmNote(k,c){if(k==='H')return c==='o'||c==='h'?46:42;if(k==='R')return c==='c'?53:51;return GM[k]}
 function vlq(n){const b=[n&127];while(n>>=7)b.unshift((n&127)|128);return b}
-function midiOf(p,tempo){const Q=96,bs=beatSize(p),st=Q/bs,nb=bars(p),ev=[];
+function midiOf(p,tempo,ascii){const Q=96,[num,den]=p.ts.split('/').map(Number),st=Q*4*num/den/p.steps,nb=bars(p),ev=[],END=Math.round(nb*p.steps*st);tempo=tempo*st*beatSize(p)/Q; // 12/8・6/8も小節線に合う長さで書き出す
  for(const k in p.tr){const t=p.tr[k];for(let b=0;b<nb;b++){const s=t[b%t.length];for(let i=0;i<p.steps;i++){const c=s[i];if(c==='-')continue;
   const v=Math.max(1,Math.min(127,vOf(p,k,b,i))),n=gmNote(k,c);let t0=Math.round((b*p.steps+i)*st+(p.swing&&i%2===1?st*.33:0));
   if(c==='f')ev.push([Math.max(0,t0-4),n,Math.round(v*.42),3]);
-  if(c==='z'||k==='W'){const L=Math.round(k==='W'?st*2:st);for(let r=0;r<L;r+=Math.max(3,Math.round(Q/16)))ev.push([t0+r,n,r?Math.round(v*.8):v,3]);continue}
+  if(c==='z'||k==='W'){const L=Math.round(k==='W'?st*2:st);for(let r=0;r<L&&t0+r+3<=END;r+=Math.max(3,Math.round(Q/16)))ev.push([t0+r,n,r?Math.round(v*.8):v,3]);continue}
   ev.push([t0,n,v,Math.max(6,Math.round(st*.5))])}}}
- const [num,den]=p.ts.split('/').map(Number),us=Math.round(6e7/tempo),L=Math.round(nb*p.steps*st);
+ const us=Math.round(6e7/tempo),L=END;
  const m=[];ev.forEach(([t,n,v,d])=>{m.push([t,1,[0x99,n,v]]);m.push([t+d,0,[0x89,n,0]])});m.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
- const name=new TextEncoder().encode(code(p)+' '+p.name);
+ const name=new TextEncoder().encode(ascii?code(p)+' No.'+p.id:code(p)+' '+p.name);
  let tr=[0,0xFF,0x03,...vlq(name.length),...name,0,0xFF,0x51,3,us>>16&255,us>>8&255,us&255,0,0xFF,0x58,4,num,Math.log2(den),24,8];let last=0;
  m.forEach(([t,,b])=>{tr.push(...vlq(t-last),...b);last=t});tr.push(...vlq(Math.max(0,L-last)),0xFF,0x2F,0);
  return new Uint8Array([0x4d,0x54,0x68,0x64,0,0,0,6,0,0,0,1,0,Q,0x4d,0x54,0x72,0x6b,tr.length>>>24&255,tr.length>>16&255,tr.length>>8&255,tr.length&255,...tr])}
@@ -276,7 +277,17 @@ const TAG='POCKETDTM_RHYTHM:';
 const payload=p=>TAG+JSON.stringify({code:code(p),no:p.id,name:p.name,chapter:p.ch.t,genre:p.ch.g,ts:p.ts,tempo:p.tempo,swing:!!p.swing,steps:p.steps,tr:p.tr,v:p.v});
 function sendDTM(p){const s=payload(p);let ok=false;try{localStorage.setItem('pocketdtm-inbox',Date.now()+'|'+s);ok=true}catch(e){}try{new BroadcastChannel('pocketdtm').postMessage(s);ok=true}catch(e){}
  toastV(ok?'DTMへ送りました（DTMを開いておくと今の位置に入ります）':'送れませんでした')}
-function hookDrag(el,p){el.draggable=true;el.addEventListener('dragstart',e=>{e.dataTransfer.effectAllowed='copy';e.dataTransfer.setData('text/plain',payload(p));el.classList.add('dragging')});el.addEventListener('dragend',()=>el.classList.remove('dragging'))}
+// ===== Cakewalk Sonar などのDAWへ：.mid ファイルとしてドラッグ =====
+// トラック名は文字化けを避けて英数字だけ（ファイル名は日本語のまま）
+const sonarMidi=p=>midiOf(p,defBpm(p),true);
+function setMidiFile(dt,p){let b='';sonarMidi(p).forEach(x=>b+=String.fromCharCode(x));dt.setData('DownloadURL','audio/midi:'+fname(p).replace(/\s+/g,'_')+':data:audio/midi;base64,'+btoa(b))}
+function saveMid(p){if(DL)return dlOne(p);const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([sonarMidi(p)],{type:'audio/midi'}));a.download=fname(p).replace(/\s+/g,'_');document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000);toastV('.mid を保存しました')}
+function hookDrag(el,p){el.draggable=true;
+ el.addEventListener('dragstart',e=>{const h=e.target.closest&&e.target.closest('.tosonar');e.dataTransfer.effectAllowed='copy';
+  if(!h)e.dataTransfer.setData('text/plain',payload(p)); // ポケットDTM用
+  setMidiFile(e.dataTransfer,p);el.classList.add('dragging')});
+ el.addEventListener('dragend',()=>el.classList.remove('dragging'));
+ const h=el.querySelector('.tosonar');h.draggable=true;h.onclick=e=>{e.stopPropagation();saveMid(p)};h.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();saveMid(p)}}}
 // ===== visuals =====
 const bg=$('#bg'),g=bg.getContext('2d'),sc=$('#scope'),sg=sc.getContext('2d');let W,H,DPR,gridOff=0,lastF=0,tbuf;
 const stars=[...Array(70)].map(()=>[Math.random(),Math.random()*.55,Math.random()*1.4+.3,Math.random()*6]);
